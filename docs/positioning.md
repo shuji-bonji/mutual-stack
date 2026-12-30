@@ -1,6 +1,6 @@
 # Mutual Stack の位置づけ
 
-この文書は、Mutual Stack が AI の連携ツールや仕様駆動開発のツールとどう違い、どう組み合わせるかを説明します。
+この文書は、Mutual Stack が AI の連携ツール、仕様駆動開発のツール、観測のツールとどう違い、どう組み合わせるかを説明します。
 
 > [!NOTE]
 > Mutual Stack は構想段階です。この文書では「今あるもの」と「目指すこと」を分けて書きます。
@@ -20,6 +20,7 @@ Mutual Stack は、コーディングエージェントやハーネス、ルー�
 - AI の連携ツールが扱うのは、「どの AI に、どの順で、どう仕事を渡すか」です。Mutual Stack が扱うのは、「何を作るか、なぜ決めたか、誰が承認したか、変更がどこに及ぶか」です。層が違うので競合しません。
 - 連携ツールは、Mutual Stack の下で使う部品の候補です。部品を入れ替えても、仕様・議論の記録・承認は Mutual Stack の側に残します。
 - 目的が近いのは、仕様駆動開発のツールです。ID によるつながりや変更時の見直しの提示は、すでに備えているツールがあります。Mutual Stack は、足りる部分を自作せず、どこに重点を置くかを確かめながら進めます。
+- LangSmith や Langfuse などの観測のツールは、「AI がどう動いたか」を記録します。「後から辿れるようにする」という考え方は Mutual Stack と似ていますが、辿る対象が違います。両者を ID でつなぐと補い合えます。つなぐ仕組みは案で、未実装です。
 
 ## 1. 層の区別
 
@@ -41,9 +42,15 @@ flowchart TB
   L2 -->|"誰に渡すか"| L3
   L3 -->|"どう話すか"| L4
   L3 -.->|"結果と発言"| L1
+  OBS["観測<br/>LangSmith、Langfuse など"]
+  L2 -.->|"動きの記録"| OBS
+  L3 -.->|"動きの記録"| OBS
+  L4 -.->|"動きの記録"| OBS
 ```
 
 図は、層の上下の関係を示します。下の 3 つの層は、必要になった段階で選ぶ部品で、すべてを使うとは限りません。
+
+観測は、5 つ目の層ではありません。AI が動く下の 3 つの層を、横から記録する部品です。内容は「4. 観測のツールとの関係」に書いています。
 
 | 層 | 答える問い | 該当するもの |
 |---|---|---|
@@ -139,12 +146,68 @@ flowchart LR
 
 承認の方法と、道具に依存しない記録は、4 つ目と 5 つ目の重点を支える手段です。内容は「2. 部品が替わっても Mutual Stack の側に残すもの」に書いています。
 
-## 4. この文書の限界
+## 4. 観測のツールとの関係
+
+LangSmith や Langfuse は、AI が動いた記録を残して調べるためのツールです。この文書では「観測のツール」と呼びます。「後から辿れるようにする」という考え方は、Mutual Stack のトレーサビリティとよく似ています。違うのは、辿る対象です。
+
+### 辿る対象の違い
+
+| | 観測のツール | Mutual Stack のトレーサビリティ |
+|---|---|---|
+| 答える問い | AI はどう動いたか | なぜ作るのか。誰が承認したか。変更がどこに及ぶか |
+| 記録するもの | モデルの呼び出し、ツールの呼び出し、入力と出力、時間、トークンの量と費用 | 要求・設計・実装・テストのつながりと、判断の理由 |
+| 記録の単位 | 1 回の実行（トレース）と、その中の 1 つずつの処理 | ID を持つ仕様の項目と、議論の記録 |
+| 作られ方 | 設定しておくと、実行のたびにツールが記録します | 人と AI が書き、人が承認します |
+| 残す期間 | サービスと設定によります。LangSmith のクラウド版は、基本が 14 日、延長すると 180 日です | システムが続く限り残します |
+
+Mutual Stack の列は目指すことで、仕様のつながりは未実装です（「3. 仕様駆動開発のツールとの関係」の重点の表）。
+
+### 各ツールが公式に説明していること
+
+| ツール | 公式の説明の要約 | 提供の形 |
+|---|---|---|
+| [LangSmith](https://docs.langchain.com/langsmith/observability) | エージェントが行った処理を記録し、調べるためのサービスです。モデルの呼び出しやツールの呼び出しを 1 つずつ「run」として記録し、1 回の操作の run を「trace」にまとめます。trace は、すべての run の入力と出力を含みます。OpenTelemetry の形式の記録を受け取れます。 | クラウド版が基本です。自分の環境で動かす形は、Enterprise プランの追加契約です。 |
+| [Langfuse](https://langfuse.com/docs/observability/overview) | LLM を使うアプリケーションのトレースと観測のためのプラットフォームです。送ったプロンプト、モデルの応答、トークンの量、時間、途中のツールの呼び出しを記録します。OpenTelemetry の形式の記録を、HTTP で受け取れます。gRPC には対応していないと書いています。 | クラウド版と、自分の環境で動かす形があります。中心の機能は MIT ライセンスで、一部の追加機能は別のライセンスです。 |
+| [Claude Code の監視の機能](https://code.claude.com/docs/en/monitoring-usage) | 利用量、費用、ツールの動きを、OpenTelemetry で外へ出力できます。処理の流れの記録（トレース）はベータ版で、既定では無効です。プロンプトの本文、ツールへの入力、ツールの内容は、既定では伏せられます。独自の属性を付ける設定があります。 | Claude Code の機能です。記録の送り先は利用者が決めます。 |
+
+OpenTelemetry は、記録を出力するための共通の規格です。上の 3 つはどれも対応しているので、記録を出す側と受け取る側を、別々に選べます。ただし Langfuse は、生成 AI 向けの属性の取り決めはまだ変わり続けていると書いています。
+
+### ID でつなぐと補い合える
+
+観測の記録に仕様の ID を付けると、両者をつなげます。これは案で、未実装です。
+
+```mermaid
+flowchart LR
+  R["要求<br/>ID を持つ"] --> W["AI の作業"]
+  W -->|"要求の ID を付けて記録"| O["観測のツール"]
+  O -->|"失敗や費用から分かったこと"| F["フィードバック"]
+  F -->|"人が判断して見直す"| R
+```
+
+- つなぐと、「この要求の実装で、AI が何度失敗したか」のような問いを調べ、要求の見直しに戻せます。[README](../README.md) の主旨と目的の 9「改善の循環」に当たります。
+- 観測の記録は、期間が過ぎると消える前提で扱います。残す必要のある結論だけを、Mutual Stack の側に書き写します。「2. 部品が替わっても Mutual Stack の側に残すもの」と同じ考え方です。
+- 観測の記録は、承認の記録にはなりません。承認は、人によるプルリクエストのマージです。
+
+| | 今あるもの | 目指すこと（案） |
+|---|---|---|
+| 観測 | 観測のツールは使っていません。議論の経過は、議論の場の記録と [discussions/](../discussions/README.md) で辿っています。 | AI に実装を任せる段階で、AI の動きを記録します。記録には、対応する仕様の ID を付けます。 |
+| ツールの選び方 | 決めていません。 | 特定のサービスに固定せず、OpenTelemetry で記録を出す形を検討します。 |
+
+導入の時期、使うツール、OpenTelemetry を使うかどうかは、どれも決めていません。
+
+### 使う前に確かめること
+
+- 観測のツールは、AI への入力と出力を記録します。クラウド版を使うと、その内容がサービスの側に保存されます。非公開の案件では、送る内容と保存先を先に確かめます。
+- Claude Code は、プロンプトの本文などを既定では伏せます。伏せたままでは、後から内容を調べられません。どこまで記録するかは、案件ごとに決める必要があります。
+- 仕様の ID を記録に付ける方法は、試していません。LangSmith にはメタデータのキーを付ける方法があり、Claude Code には独自の属性を付ける設定があります。これらで足りるかどうかは未確認です。
+
+## 5. この文書の限界
 
 - ほかのツールの説明は、2026-12-31 に読んだ公式の文書にもとづきます。どのツールも更新が速いので、判断に使う前に最新の文書を確かめてください。
 - 実際に動かして確かめたのは、agentchattr だけです。ほかのツールは、文書を読んだだけです。
 - 仕様駆動開発のツールは、上の 3 つの観点に関係する文書だけを読みました。全体の比較調査は行っていません。
 - A2A を使う CLI は、個別のツールを確認していません。
+- 観測のツールは、LangSmith、Langfuse、Claude Code の監視の機能について、上に書いた点に関係する文書だけを読みました。どれも動かしていません。ほかの観測のツールは調べていません。
 
 ## 出典
 
@@ -162,3 +225,6 @@ flowchart LR
 | Spec Kit | [README](https://github.com/github/spec-kit/blob/main/README.md)、[spec-template](https://github.com/github/spec-kit/blob/main/templates/spec-template.md)、[tasks-template](https://github.com/github/spec-kit/blob/main/templates/tasks-template.md)、[analyze](https://github.com/github/spec-kit/blob/main/templates/commands/analyze.md)、[clarify](https://github.com/github/spec-kit/blob/main/templates/commands/clarify.md)、[converge](https://github.com/github/spec-kit/blob/main/templates/commands/converge.md) |
 | Kiro | [Specs](https://kiro.dev/docs/specs/)、[Feature Specs](https://kiro.dev/docs/specs/feature-specs/)、[Best practices](https://kiro.dev/docs/specs/best-practices/)、[Correctness](https://kiro.dev/docs/specs/correctness/) |
 | BMad Method | [README](https://github.com/bmad-code-org/BMAD-METHOD/blob/main/README.md)、[How BMad Works](https://github.com/bmad-code-org/BMAD-METHOD/blob/main/docs/start/how-bmad-works.md)、[The Ticket Tree](https://github.com/bmad-code-org/BMAD-METHOD/blob/main/docs/reference/ticket-tree.md)、[Learn and Adjust](https://github.com/bmad-code-org/BMAD-METHOD/blob/main/docs/learn/learn-and-adjust.md)、[Plan Inside an Organization](https://github.com/bmad-code-org/BMAD-METHOD/blob/main/docs/plan/plan-inside-an-organization.md)、[Test Completed Work](https://github.com/bmad-code-org/BMAD-METHOD/blob/main/docs/build/test-completed-work.md)、[Run Multi-Agent Discussions](https://github.com/bmad-code-org/BMAD-METHOD/blob/main/docs/customize/run-multi-agent-discussions.md) |
+| LangSmith | [Observability](https://docs.langchain.com/langsmith/observability)、[Observability concepts](https://docs.langchain.com/langsmith/observability-concepts)、[Trace with OpenTelemetry](https://docs.langchain.com/langsmith/trace-with-opentelemetry)、[Security overview](https://docs.langchain.com/langsmith/security-overview)、[Self-hosted](https://docs.langchain.com/langsmith/self-hosted) |
+| Langfuse | [Observability の Overview](https://langfuse.com/docs/observability/overview)、[OpenTelemetry](https://langfuse.com/integrations/native/opentelemetry)、[Self-host Langfuse](https://langfuse.com/self-hosting)、[Self-Hosted Pricing](https://langfuse.com/pricing-self-host)、[LICENSE](https://github.com/langfuse/langfuse/blob/main/LICENSE) |
+| Claude Code の監視の機能 | [Monitoring](https://code.claude.com/docs/en/monitoring-usage) |
